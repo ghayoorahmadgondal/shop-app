@@ -23,7 +23,7 @@ export default function Auth() {
       }
       const user = await api.post("/users/login", { email: form.email, password: form.password });
       setUser(user);
-      navigate("/");
+      navigate(user.role === "admin" ? "/admin" : "/");
     } catch (err) {
       setError(err.message);
     } finally {

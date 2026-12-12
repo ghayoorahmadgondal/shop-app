@@ -18,7 +18,6 @@ export default function Cart() {
       setLoading(true);
       setError("");
       await api.post("/orders", {
-        user_id: user.id,
         items: cart.map((i) => ({ product_id: i.id, quantity: i.quantity })),
       });
       clearCart();
@@ -35,6 +34,7 @@ export default function Cart() {
       <section>
         <h1>Your cart</h1>
         <p>Your cart is empty.</p>
+        <br />
         <Link to="/" className="btn">Browse products</Link>
       </section>
     );

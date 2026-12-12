@@ -6,13 +6,14 @@ import {
   getUserById,
   deleteUser,
 } from "../controllers/userController.js";
+import { authRequired, adminOnly } from "../middleware/auth.js";
 
 const router = express.Router();
 
 router.post("/register", registerUser);
 router.post("/login", loginUser);
-router.get("/", getUsers);
-router.get("/:id", getUserById);
-router.delete("/:id", deleteUser);
+router.get("/", authRequired, adminOnly, getUsers);
+router.get("/:id", authRequired, adminOnly, getUserById);
+router.delete("/:id", authRequired, adminOnly, deleteUser);
 
 export default router;

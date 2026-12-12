@@ -27,13 +27,19 @@ export function AppProvider({ children }) {
     setCart((prev) => {
       const found = prev.find((i) => i.id === product.id);
       if (found) {
-        // do not allow more than the stock available
         if (found.quantity >= product.stock) return prev;
         return prev.map((i) => (i.id === product.id ? { ...i, quantity: i.quantity + 1 } : i));
       }
       return [
         ...prev,
-        { id: product.id, name: product.name, price: Number(product.price), stock: product.stock, quantity: 1 },
+        {
+          id: product.id,
+          name: product.name,
+          // the discounted price is what the customer sees; the server recalculates it at checkout
+          price: Number(product.final_price ?? product.price),
+          stock: product.stock,
+          quantity: 1,
+        },
       ];
     });
   };
@@ -41,9 +47,7 @@ export function AppProvider({ children }) {
   const changeQty = (id, delta) => {
     setCart((prev) =>
       prev
-        .map((i) =>
-          i.id === id ? { ...i, quantity: Math.min(i.stock, i.quantity + delta) } : i
-        )
+        .map((i) => (i.id === id ? { ...i, quantity: Math.min(i.stock, i.quantity + delta) } : i))
         .filter((i) => i.quantity > 0)
     );
   };
@@ -54,10 +58,11 @@ export function AppProvider({ children }) {
 
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
   const cartTotal = cart.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const isAdmin = user?.role === "admin";
 
   return (
     <AppContext.Provider
-      value={{ user, setUser, logout, cart, addToCart, changeQty, removeItem, clearCart, cartCount, cartTotal }}
+      value={{ user, setUser, logout, isAdmin, cart, addToCart, changeQty, removeItem, clearCart, cartCount, cartTotal }}
     >
       {children}
     </AppContext.Provider>

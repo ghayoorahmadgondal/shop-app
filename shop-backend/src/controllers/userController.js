@@ -1,6 +1,8 @@
 import bcrypt from "bcryptjs";
 import pool from "../config/db.js";
+import { signToken } from "../middleware/auth.js";
 
+// Public sign-up always creates a customer
 export const registerUser = async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
@@ -9,14 +11,12 @@ export const registerUser = async (req, res, next) => {
     }
     const hashed = await bcrypt.hash(password, 10);
     const [result] = await pool.query(
-      "INSERT INTO users (name, email, password) VALUES (?, ?, ?)",
+      "INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, 'customer')",
       [name, email, hashed]
     );
     res.status(201).json({ id: result.insertId, name, email });
   } catch (err) {
-    if (err.code === "ER_DUP_ENTRY") {
-      return res.status(409).json({ message: "Email already registered" });
-    }
+    if (err.code === "ER_DUP_ENTRY") return res.status(409).json({ message: "Email already registered" });
     next(err);
   }
 };
@@ -31,7 +31,13 @@ export const loginUser = async (req, res, next) => {
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) return res.status(401).json({ message: "Invalid email or password" });
 
-    res.json({ id: user.id, name: user.name, email: user.email });
+    res.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      token: signToken(user),
+    });
   } catch (err) {
     next(err);
   }
@@ -39,7 +45,7 @@ export const loginUser = async (req, res, next) => {
 
 export const getUsers = async (req, res, next) => {
   try {
-    const [rows] = await pool.query("SELECT id, name, email, created_at FROM users");
+    const [rows] = await pool.query("SELECT id, name, email, role, created_at FROM users");
     res.json(rows);
   } catch (err) {
     next(err);
@@ -49,7 +55,7 @@ export const getUsers = async (req, res, next) => {
 export const getUserById = async (req, res, next) => {
   try {
     const [rows] = await pool.query(
-      "SELECT id, name, email, created_at FROM users WHERE id = ?",
+      "SELECT id, name, email, role, created_at FROM users WHERE id = ?",
       [req.params.id]
     );
     if (rows.length === 0) return res.status(404).json({ message: "User not found" });
@@ -65,6 +71,9 @@ export const deleteUser = async (req, res, next) => {
     if (result.affectedRows === 0) return res.status(404).json({ message: "User not found" });
     res.json({ message: "User deleted" });
   } catch (err) {
+    if (err.code === "ER_ROW_IS_REFERENCED_2") {
+      return res.status(409).json({ message: "This user has orders and cannot be deleted" });
+    }
     next(err);
   }
 };

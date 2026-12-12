@@ -1,220 +1,327 @@
-import { useEffect, useState } from "react";
-import { api, asList } from "../api.js";
-import { useApp } from "../context/AppContext.jsx";
 
-const emptyForm = { name: "", description: "", emoji: "", price: "", stock: "", category_id: "" };
+import React, { useEffect, useMemo, useState } from "react";
+import "./Products.css";
+import { api, asList } from "../api";
+import { useApp } from "../context/AppContext";
 
 export default function Products() {
-  const { addToCart } = useApp();
+  const { addToCart, cartCount } = useApp();
+
   const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [sort, setSort] = useState("newest");
+  const [category, setCategory] = useState("All");
+  const [sort, setSort] = useState("default");
+  const [favorites, setFavorites] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [showManage, setShowManage] = useState(false);
 
-  const [newCategory, setNewCategory] = useState("");
-  const [form, setForm] = useState(emptyForm);
-
-  const loadData = async () => {
-    try {
-      setError("");
-      const [p, c] = await Promise.all([
-        api.get("/products"),
-        api.get("/categories").catch(() => []),
-      ]);
-      setProducts(asList(p));
-      setCategories(asList(c));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Fetch products from the MySQL-backed API
   useEffect(() => {
-    loadData();
+    async function fetchProducts() {
+      try {
+        setLoading(true);
+        setError("");
+
+        const data = await api.get("/products");
+        setProducts(asList(data));
+      } catch (err) {
+        setError(err.message || "Unable to load products.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    fetchProducts();
   }, []);
 
-  const filtered = products
-    .filter((p) => {
-      const text = `${p.name || ""} ${p.description || ""}`.toLowerCase();
-      const matchesSearch = text.includes(search.toLowerCase());
-      const matchesCategory = categoryFilter === "" || String(p.category_id) === categoryFilter;
+  // Get categories from the database products
+  const categories = useMemo(() => {
+    return [
+      "All",
+      ...new Set(
+        products
+          .map((product) => product.category)
+          .filter(Boolean)
+      ),
+    ];
+  }, [products]);
+
+  // Search, filter and sort products
+  const filteredProducts = useMemo(() => {
+    let result = products.filter((product) => {
+      const searchText = search.toLowerCase();
+
+      const matchesSearch =
+        product.name?.toLowerCase().includes(searchText) ||
+        product.description?.toLowerCase().includes(searchText) ||
+        product.category?.toLowerCase().includes(searchText);
+
+      const matchesCategory =
+        category === "All" || product.category === category;
+
       return matchesSearch && matchesCategory;
-    })
-    .sort((a, b) => {
-      if (sort === "low") return Number(a.price) - Number(b.price);
-      if (sort === "high") return Number(b.price) - Number(a.price);
-      if (sort === "name") return (a.name || "").localeCompare(b.name || "");
-      return b.id - a.id; // newest first
     });
 
-  const handleAddCategory = async (e) => {
-    e.preventDefault();
-    try {
-      await api.post("/categories", { name: newCategory });
-      setNewCategory("");
-      loadData();
-    } catch (err) {
-      alert(err.message);
+    if (sort === "low") {
+      result.sort(
+        (a, b) =>
+          Number(a.final_price ?? a.price) -
+          Number(b.final_price ?? b.price)
+      );
+    } else if (sort === "high") {
+      result.sort(
+        (a, b) =>
+          Number(b.final_price ?? b.price) -
+          Number(a.final_price ?? a.price)
+      );
+    } else {
+      result.sort((a, b) => Number(b.id) - Number(a.id));
     }
-  };
 
-  const handleAddProduct = async (e) => {
-    e.preventDefault();
-    try {
-      await api.post("/products", {
-        name: form.name,
-        description: form.description || null,
-        emoji: form.emoji || null,
-        price: Number(form.price),
-        stock: Number(form.stock || 0),
-        category_id: form.category_id ? Number(form.category_id) : null,
-      });
-      setForm(emptyForm);
-      loadData();
-    } catch (err) {
-      alert(err.message);
-    }
-  };
+    return result;
+  }, [products, search, category, sort]);
 
-  const handleDelete = async (id) => {
-    if (!confirm("Delete this product?")) return;
-    try {
-      await api.del(`/products/${id}`);
-      loadData();
-    } catch (err) {
-      alert("Could not delete (it may be part of an order): " + err.message);
-    }
-  };
+  function toggleFavorite(id) {
+    setFavorites((previous) =>
+      previous.includes(id)
+        ? previous.filter((item) => item !== id)
+        : [...previous, id]
+    );
+  }
+
+  function handleAddToCart(product) {
+    addToCart(product);
+  }
+
+  const formatPrice = (price) =>
+    Number(price || 0).toLocaleString("en-PK");
 
   return (
-    <section>
-      <div className="page-head">
-        <h1>Products</h1>
-        <button className="btn btn-outline" onClick={() => setShowManage(!showManage)}>
-          {showManage ? "Close manage panel" : "Manage"}
-        </button>
-      </div>
+    <div className="shop-page">
+      {/* Navigation */}
+      <nav className="shop-navbar">
+        <a href="/" className="shop-logo">
+          <span>Shop</span>
+          <span className="logo-dot">.</span>
+        </a>
 
-      {showManage && (
-        <div className="panel">
-          <form onSubmit={handleAddCategory} className="form-row">
-            <input
-              placeholder="New category name"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              required
-            />
-            <button className="btn">Add category</button>
-          </form>
-
-          <form onSubmit={handleAddProduct} className="form-grid">
-            <input
-              placeholder="Product name"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              required
-            />
-            <input
-              placeholder="Description"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-            />
-            <input
-              placeholder="Emoji (e.g. 🎧)"
-              value={form.emoji}
-              maxLength={4}
-              onChange={(e) => setForm({ ...form, emoji: e.target.value })}
-            />
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="Price"
-              value={form.price}
-              onChange={(e) => setForm({ ...form, price: e.target.value })}
-              required
-            />
-            <input
-              type="number"
-              min="0"
-              placeholder="Stock"
-              value={form.stock}
-              onChange={(e) => setForm({ ...form, stock: e.target.value })}
-            />
-            <select
-              value={form.category_id}
-              onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-            >
-              <option value="">No category</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <button className="btn">Add product</button>
-          </form>
+        <div className="nav-links">
+          <a href="#products">Products</a>
+          <a href="#products">Categories</a>
+          <a href="#footer">Contact</a>
         </div>
-      )}
 
-      <div className="filters">
-        <input
-          placeholder="Search products..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-          <option value="">All categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="newest">Newest first</option>
-          <option value="low">Price: low to high</option>
-          <option value="high">Price: high to low</option>
-          <option value="name">Name A–Z</option>
-        </select>
-      </div>
+        <a href="/cart" className="cart-button">
+          🛒 Cart
+          <span className="cart-count">{cartCount}</span>
+        </a>
+      </nav>
 
-      {loading && <p>Loading...</p>}
-      {error && <p className="error">Could not load products: {error}</p>}
-      {!loading && !error && (
-        <p className="muted result-count">
-          Showing {filtered.length} of {products.length} products
+      {/* Hero */}
+      <section className="shop-hero">
+        <div>
+          <span className="hero-label">
+            YOUR DAILY SHOPPING DESTINATION
+          </span>
+
+          <h1>
+            Discover Products
+            <br />
+            You'll Love.
+          </h1>
+
+          <p>
+            Find quality products at great prices.
+            Simple shopping, delivered to your door.
+          </p>
+
+          <a href="#products" className="hero-button">
+            Explore Products →
+          </a>
+        </div>
+      </section>
+
+      {/* Products */}
+      <main className="products-container" id="products">
+        <div className="section-heading">
+          <div>
+            <span className="section-label">OUR COLLECTION</span>
+            <h2>Explore Products</h2>
+            <p>Find the perfect product for your needs.</p>
+          </div>
+
+          <span className="product-total">
+            {filteredProducts.length} Products
+          </span>
+        </div>
+
+        {/* Search and filters */}
+        <div className="filter-panel">
+          <input
+            type="search"
+            placeholder="Search your favourite products..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            {categories.map((item) => (
+              <option key={item} value={item}>
+                {item === "All" ? "All Categories" : item}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+          >
+            <option value="default">Newest First</option>
+            <option value="low">Price: Low to High</option>
+            <option value="high">Price: High to Low</option>
+          </select>
+        </div>
+
+        <p className="results-text">
+          Showing {filteredProducts.length} products
         </p>
-      )}
-      {!loading && !error && filtered.length === 0 && <p>No products found.</p>}
 
-      <div className="grid">
-        {filtered.map((p) => (
-          <article className="card" key={p.id}>
-            <div className="card-img">{p.emoji || "📦"}</div>
-            <div className="card-body">
-              <span className="tag">{p.category || "Uncategorized"}</span>
-              <h3>{p.name}</h3>
-              {p.description && <p className="desc">{p.description}</p>}
-              <p className="price">Rs {Number(p.price).toLocaleString()}</p>
-              <p className={p.stock > 0 ? "stock" : "stock out"}>
-                {p.stock > 0 ? `${p.stock} in stock` : "Out of stock"}
-              </p>
-              <div className="card-actions">
-                <button className="btn" disabled={p.stock <= 0} onClick={() => addToCart(p)}>
-                  Add to cart
-                </button>
-                {showManage && (
-                  <button className="btn btn-danger" onClick={() => handleDelete(p.id)}>
-                    Delete
-                  </button>
-                )}
-              </div>
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
+        {/* Loading */}
+        {loading && (
+          <div className="empty-state">
+            <h3>Loading products...</h3>
+            <p>Please wait while we load products from the database.</p>
+          </div>
+        )}
+
+        {/* API error */}
+        {!loading && error && (
+          <div className="empty-state">
+            <h3>Unable to load products</h3>
+            <p>{error}</p>
+            <button onClick={() => window.location.reload()}>
+              Try Again
+            </button>
+          </div>
+        )}
+
+        {/* Product cards */}
+        {!loading && !error && (
+          <div className="products-grid">
+            {filteredProducts.map((product) => {
+              const originalPrice = Number(product.price || 0);
+              const finalPrice = Number(
+                product.final_price ?? product.price ?? 0
+              );
+              const stock = Number(product.stock || 0);
+              const discount = Number(product.discount_percent || 0);
+
+              return (
+                <article className="product-card" key={product.id}>
+                  <div className="product-image-wrapper">
+                    {product.image_url ? (
+                      <img
+                        src={product.image_url}
+                        alt={product.name}
+                        className="product-image"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="product-placeholder">
+                        {product.emoji || "🛍️"}
+                      </div>
+                    )}
+
+                    {discount > 0 && (
+                      <span className="product-tag">
+                        {discount}% OFF
+                      </span>
+                    )}
+
+                    <button
+                      className={`favorite-button ${
+                        favorites.includes(product.id) ? "active" : ""
+                      }`}
+                      onClick={() => toggleFavorite(product.id)}
+                      aria-label="Toggle favorite"
+                    >
+                      {favorites.includes(product.id) ? "♥" : "♡"}
+                    </button>
+                  </div>
+
+                  <div className="product-info">
+                    <span className="product-category">
+                      {product.category || "General"}
+                      {product.subcategory
+                        ? ` / ${product.subcategory}`
+                        : ""}
+                    </span>
+
+                    <h3>{product.name}</h3>
+
+                    <p className="product-description">
+                      {product.description || "Quality product for your needs."}
+                    </p>
+
+                    <div className="product-bottom">
+                      <div>
+                        <strong className="product-price">
+                          Rs {formatPrice(finalPrice)}
+                        </strong>
+
+                        {discount > 0 && (
+                          <del className="old-price">
+                            Rs {formatPrice(originalPrice)}
+                          </del>
+                        )}
+
+                        <small className="stock">
+                          {stock > 0
+                            ? `${stock} in stock`
+                            : "Out of stock"}
+                        </small>
+                      </div>
+
+                      <button
+                        className="add-button"
+                        disabled={stock <= 0}
+                        onClick={() => handleAddToCart(product)}
+                      >
+                        {stock > 0 ? "+ Add" : "Sold Out"}
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {!loading && !error && filteredProducts.length === 0 && (
+          <div className="empty-state">
+            <h3>No products found</h3>
+            <p>Try another search or category.</p>
+
+            <button
+              onClick={() => {
+                setSearch("");
+                setCategory("All");
+              }}
+            >
+              Clear Filters
+            </button>
+          </div>
+        )}
+      </main>
+
+      <footer id="footer" className="shop-footer">
+        <h3>Shop.</h3>
+        <p>Quality products. Better shopping.</p>
+        <small>© 2026 Shop. All rights reserved.</small>
+      </footer>
+    </div>
   );
 }
